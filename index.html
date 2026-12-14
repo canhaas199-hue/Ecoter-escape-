@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>KuKirin G4 3D - Subway Chase Edition</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; margin: 0; padding: 0; }
+    body { background: #0a0c10; color: #fff; font-family: system-ui, -apple-system, sans-serif; overflow: hidden; touch-action: none; }
+    #game-container { position: fixed; inset: 0; }
+
+    /* HUD */
+    #hud {
+      position: fixed; top: 12px; left: 12px; right: 12px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      pointer-events: none; z-index: 10;
+    }
+    .panel {
+      background: rgba(10, 12, 18, 0.78); border: 1.5px solid #ff6a00;
+      padding: 10px 14px; border-radius: 12px; backdrop-filter: blur(6px);
+      box-shadow: 0 4px 20px rgba(0,0,0,0.6);
+    }
+    .speed { font-size: 26px; font-weight: 900; color: #ff6a00; font-variant-numeric: tabular-nums; }
+    .score-big { font-size: 22px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+    .xp-text { font-size: 13px; font-weight: 700; color: #00e5ff; margin-top: 2px; }
+    .stars { font-size: 18px; color: #ffd700; letter-spacing: 2px; margin-top: 2px; }
+
+    /* Aktive Power-Up Balken */
+    #powerup-hud {
+      position: fixed; top: 105px; left: 50%; transform: translateX(-50%);
+      display: flex; flex-direction: column; gap: 6px; z-index: 10; pointer-events: none;
+      width: 240px;
+    }
+    .pu-bar-wrap {
+      background: rgba(0,0,0,0.8); border-radius: 8px; padding: 5px 8px;
+      border: 1px solid #fff; display: none;
+    }
+    .pu-label { font-size: 11px; font-weight: 800; text-transform: uppercase; margin-bottom: 3px; }
+    .pu-track { width: 100%; height: 6px; background: #222; border-radius: 4px; overflow: hidden; }
+    .pu-fill { height: 100%; width: 100%; transition: width 0.05s linear; }
+
+    /* Steuerungs-Buttons unten */
+    #controls {
+      position: fixed; bottom: 18px; left: 16px; right: 16px;
+      display: flex; justify-content: space-between; align-items: flex-end;
+      z-index: 10; pointer-events: none;
+    }
+    .btn-group { display: flex; gap: 10px; pointer-events: auto; }
+    .ctrl-btn {
+      width: 82px; height: 82px; border-radius: 20px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      font-weight: 900; font-size: 15px; border: 3px solid; cursor: pointer;
+      box-shadow: 0 8px 22px rgba(0,0,0,0.65); transition: transform 0.05s;
+    }
+    .ctrl-btn:active, .ctrl-btn.active { transform: scale(0.91); }
+    .lane-btn { background: rgba(30, 41, 59, 0.85); border-color: #94a3b8; font-size: 26px; }
+    #brakeBtn { background: rgba(220, 38, 38, 0.85); border-color: #ff8888; }
+    #gasBtn { background: rgba(255, 106, 0, 0.85); border-color: #ffb884; }
+
+    /* Start- und Game-Over-Overlays */
+    .overlay {
+      position: fixed; inset: 0; background: rgba(6, 8, 14, 0.82);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      z-index: 20; text-align: center; padding: 24px; backdrop-filter: blur(5px);
+      cursor: pointer;
+    }
+    .overlay h1 { font-size: 38px; color: #ff6a00; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px; }
+    .overlay p { font-size: 17px; margin-bottom: 20px; color: #e2e8f0; max-width: 420px; line-height: 1.4; }
+    .tap-pulse {
+      font-size: 20px; font-weight: 800; color: #00e5ff;
+      animation: pulse 1.2s infinite ease-in-out;
+    }
+    @keyframes pulse { 0%, 100% { opacity: 0.4; transform: scale(0.97); } 50% { opacity: 1; transform: scale(1.03); } }
+    button.restart {
+      background: #ff6a00; color: #fff; border: none; padding: 14px 32px;
+      font-size: 18px; font-weight: 800; border-radius: 12px; cursor: pointer;
+      box-shadow: 0 4px 18px rgba(255, 106, 0, 0.5);
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="game-container"></div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div class="panel">
+      <div class="speed"><span id="speedVal">70</span> km/h</div>
+      <div style="font-size:11px;color:#aaa;">KuKirin G4 • Min 70 km/h</div>
+      <div class="stars" id="starsVal">★☆☆☆☆</div>
+    </div>
+    <div class="panel" style="text-align:right;">
+      <div class="score-big">SCORE: <span id="scoreVal">0</span></div>
+      <div class="xp-text">XP: <span id="xpVal">0</span></div>
+    </div>
+  </div>
+
+  <!-- Power-Up Timer -->
+  <div id="powerup-hud">
+    <div class="pu-bar-wrap" id="cheatBarWrap" style="border-color:#ff0055;">
+      <div class="pu-label" style="color:#ff4081;">⚡ SPEED MULTIPLIER CHEAT (1000 km/h)</div>
+      <div class="pu-track"><div class="pu-fill" id="cheatFill" style="background:#ff0055;"></div></div>
+    </div>
+    <div class="pu-bar-wrap" id="jetpackBarWrap" style="border-color:#00e5ff;">
+      <div class="pu-label" style="color:#00e5ff;">🚀 JETPACK & XP MAGNET</div>
+      <div class="pu-track"><div class="pu-fill" id="jetpackFill" style="background:#00e5ff;"></div></div>
+    </div>
+  </div>
+
+  <!-- Steuerung -->
+  <div id="controls">
+    <div class="btn-group">
+      <div class="ctrl-btn lane-btn" id="leftBtn">◀</div>
+      <div class="ctrl-btn lane-btn" id="rightBtn">▶</div>
+    </div>
+    <div class="btn-group">
+      <div class="ctrl-btn" id="brakeBtn">BREMSE<span style="font-size:10px;font-weight:500;">Stoppie</span></div>
+      <div class="ctrl-btn" id="gasBtn">GAS<span style="font-size:10px;font-weight:500;">Wheelie</span></div>
+    </div>
+  </div>
+
+  <!-- Start-Overlay (Tippen zum Starten wie in Subway Surfers) -->
+  <div class="overlay" id="startOverlay">
+    <h1>KuKirin G4 Chase</h1>
+    <p>Weiche dem Gegenverkehr auf 3 Spuren aus, sammle <b>Speed Multiplier Cheats</b> & <b>Jetpacks</b> und entkomme der Polizei!</p>
+    <div class="tap-pulse">▶ TIPPE AUF DEN BILDSCHIRM ZUM STARTEN</div>
+  </div>
+
+  <!-- Game-Over-Overlay -->
+  <div class="overlay" id="gameOverOverlay" style="display:none; cursor:default;">
+    <h1>VERHAFTET!</h1>
+    <p id="crashReason">Die Polizei hat dich geschnappt!</p>
+    <p style="font-size:15px; color:#ffd700;">End-Score: <b id="finalScore">0</b> | Gesammelte XP: <b id="finalXp">0</b></p>
+    <button class="restart" id="restartBtn">Nochmal fahren</button>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    // --- 1. PROZEDURALE TEXTUREN ---
+    function createAsphaltTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#1b1d22';
+      ctx.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 18000; i++) {
+        const v = 20 + Math.random() * 26;
+        ctx.fillStyle = `rgb(${v},${v},${v+3})`;
+        ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+      }
+      // Außenlinien
+      ctx.fillStyle = '#ff6a00';
+      ctx.fillRect(10, 0, 10, 512);
+      ctx.fillRect(492, 0, 10, 512);
+      // 3-Spuren-Markierungen (bei 1/3 und 2/3)
+      ctx.fillStyle = '#e2e8f0';
+      [170, 342].forEach(x => {
+        ctx.fillRect(x - 4, 30, 8, 170);
+        ctx.fillRect(x - 4, 290, 8, 170);
+      });
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(1, 22);
+      tex.anisotropy = 8;
+      return tex;
+    }
+
+    function createTireTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#141414';
+      ctx.fillRect(0, 0, 256, 256);
+      ctx.fillStyle = '#2c2c2c';
+      for (let y = 0; y < 256; y += 16) {
+        ctx.fillRect(0, y, 115, 8);
+        ctx.fillRect(141, y + 8, 115, 8);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    }
+
+    function createGripTapeTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#181818';
+      ctx.fillRect(0, 0, 256, 512);
+      ctx.fillStyle = '#ff6a00';
+      ctx.fillRect(20, 40, 24, 432);
+      ctx.fillRect(212, 40, 24, 432);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 34px sans-serif';
+      ctx.save();
+      ctx.translate(128, 256);
+      ctx.rotate(-Math.PI / 2);
+      ctx.textAlign = 'center';
+      ctx.fillText('KUKIRIN G4', 0, 12);
+      ctx.restore();
+      return new THREE.CanvasTexture(c);
+    }
+
+    // --- 2. SZENE, KAMERA & RENDERER ---
+    const container = document.getElementById('game-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0a0e17);
+    scene.fog = new THREE.FogExp2(0x0a0e17, 0.012);
+
+    const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 220);
+    camera.position.set(0, 3.6, 5.4);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    // Licht
+    scene.add(new THREE.HemisphereLight(0xddeeff, 0x1a1a24, 0.85));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.4);
+    dirLight.position.set(10, 25, 12);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(2048, 2048);
+    dirLight.shadow.camera.left = -20;
+    dirLight.shadow.camera.right = 20;
+    dirLight.shadow.camera.top = 20;
+    dirLight.shadow.camera.bottom = -20;
+    scene.add(dirLight);
+
+    // --- 3. 3-SPUREN-STRASSE & UMGEBUNG ---
+    const LANES = [-2.5, 0, 2.5]; // Spur 0 (Links), 1 (Mitte), 2 (Rechts)
+    const roadTex = createAsphaltTexture();
+    const road = new THREE.Mesh(
+      new THREE.PlaneGeometry(8.5, 260),
+      new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.85 })
+    );
+    road.rotation.x = -Math.PI / 2;
+    road.receiveShadow = true;
+    scene.add(road);
+
+    // Stadt-Kulisse
+    const propsGroup = new THREE.Group();
+    scene.add(propsGroup);
+    const buildingMat = new THREE.MeshStandardMaterial({ color: 0x141822, roughness: 0.7 });
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x333842, metalness: 0.6 });
+    const lampMat = new THREE.MeshBasicMaterial({ color: 0xff6a00 });
+    const sceneryItems = [];
+
+    for (let i = 0; i < 26; i++) {
+      const z = -140 + i * 10;
+      const poleL = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 4.5), poleMat);
+      poleL.position.set(-4.6, 2.25, z);
+      const bulbL = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.12, 0.2), lampMat);
+      bulbL.position.set(-4.4, 4.5, z);
+
+      const h = 7 + (i % 4) * 3.5;
+      const bLeft = new THREE.Mesh(new THREE.BoxGeometry(6, h, 8), buildingMat);
+      bLeft.position.set(-9.2, h / 2, z);
+      const bRight = new THREE.Mesh(new THREE.BoxGeometry(6, h + 2, 8), buildingMat);
+      bRight.position.set(9.2, (h + 2) / 2, z);
+
+      propsGroup.add(poleL, bulbL, bLeft, bRight);
+      sceneryItems.push({ poleL, bulbL, bLeft, bRight });
+    }
+
+    // --- 4. KUKIRIN G4 & FAHRER ---
+    const scooterPivot = new THREE.Group();
+    scooterPivot.position.set(0, 0.32, 0);
+    scene.add(scooterPivot);
+
+    const scooterBody = new THREE.Group();
+    scooterPivot.add(scooterBody);
+
+    const blackMetal = new THREE.MeshStandardMaterial({ color: 0x1a1a1d, metalness: 0.65, roughness: 0.35 });
+    const orangeAccent = new THREE.MeshStandardMaterial({ color: 0xff6a00, metalness: 0.4, roughness: 0.3 });
+    const tireMat = new THREE.MeshStandardMaterial({ map: createTireTexture(), roughness: 0.9 });
+    const deckMat = new THREE.MeshStandardMaterial({ map: createGripTapeTexture(), roughness: 0.8 });
+
+    function createWheel() {
+      const g = new THREE.Group();
+      const tire = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.085, 16, 32), tireMat);
+      tire.rotation.y = Math.PI / 2;
+      tire.castShadow = true;
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.12, 20), orangeAccent);
+      rim.rotation.z = Math.PI / 2;
+      g.add(tire, rim);
+      return g;
+    }
+
+    const rearWheel = createWheel();
+    const frontWheel = createWheel();
+    frontWheel.position.set(0, 0, -1.35);
+    scooterBody.add(rearWheel, frontWheel);
+
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 1.05), deckMat);
+    deck.position.set(0, 0.08, -0.68);
+    deck.castShadow = true;
+    scooterBody.add(deck);
+
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 1.05, 16), blackMetal);
+    stem.position.set(0, 0.72, -1.16);
+    stem.rotation.x = -0.18;
+    scooterBody.add(stem);
+
+    const stemAccent = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.45, 16), orangeAccent);
+    stemAccent.position.set(0, 0.55, -1.19);
+    stemAccent.rotation.x = -0.18;
+    scooterBody.add(stemAccent);
+
+    const handlebar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.68, 16), blackMetal);
+    handlebar.rotation.z = Math.PI / 2;
+    handlebar.position.set(0, 1.22, -1.07);
+    scooterBody.add(handlebar);
+
+    // Fahrer
+    const riderGroup = new THREE.Group();
+    scooterBody.add(riderGroup);
+    const jacketMat = new THREE.MeshStandardMaterial({ color: 0x22252a, roughness: 0.7 });
+    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x141619, roughness: 0.8 });
+    const helmetMat = new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 0.5, roughness: 0.2 });
+
+    const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.55, 8, 12), pantsMat);
+    legL.position.set(-0.08, 0.45, -0.45);
+    legL.rotation.x = 0.15;
+    const legR = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.55, 8, 12), pantsMat);
+    legR.position.set(0.08, 0.45, -0.78);
+    legR.rotation.x = -0.15;
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.45, 8, 16), jacketMat);
+    torso.position.set(0, 0.98, -0.62);
+    torso.rotation.x = -0.25;
+    const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.48, 8, 12), jacketMat);
+    armL.position.set(-0.22, 1.16, -0.86);
+    armL.rotation.set(1.32, 0, -0.15);
+    const armR = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.48, 8, 12), jacketMat);
+    armR.position.set(0.22, 1.16, -0.86);
+    armR.rotation.set(1.32, 0, 0.15);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 20, 20), helmetMat);
+    head.position.set(0, 1.42, -0.72);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 0.12), orangeAccent);
+    visor.position.set(0, 1.42, -0.82);
+
+    // Jetpack-Rucksack (sichtbar wenn aktiv)
+    const jetpackMesh = new THREE.Group();
+    const jpTankL = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.42, 14), new THREE.MeshStandardMaterial({ color: 0x00e5ff, metalness: 0.7 }));
+    jpTankL.position.set(-0.09, 1.0, -0.42);
+    const jpTankR = jpTankL.clone();
+    jpTankR.position.x = 0.09;
+    const flameMat = new THREE.MeshBasicMaterial({ color: 0xff6a00 });
+    const flameL = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.35, 10), flameMat);
+    flameL.rotation.x = Math.PI;
+    flameL.position.set(-0.09, 0.65, -0.42);
+    const flameR = flameL.clone();
+    flameR.position.x = 0.09;
+    jetpackMesh.add(jpTankL, jpTankR, flameL, flameR);
+    jetpackMesh.visible = false;
+
+    riderGroup.add(legL, legR, torso, armL, armR, head, visor, jetpackMesh);
+
+    // --- 5. POLIZEIAUTO (VERFOLGER HINTER DIR) ---
+    const policeGroup = new THREE.Group();
+    policeGroup.position.set(0, 0, 3.6);
+    scene.add(policeGroup);
+
+    const copBlue = new THREE.MeshStandardMaterial({ color: 0x102266, metalness: 0.6, roughness: 0.3 });
+    const copWhite = new THREE.MeshStandardMaterial({ color: 0xf0f4f8, metalness: 0.3, roughness: 0.4 });
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.55, 3.5), copBlue);
+    chassis.position.y = 0.48;
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.48, 1.75), copWhite);
+    cabin.position.set(0, 0.96, 0.1);
+
+    const sirenBlueMat = new THREE.MeshBasicMaterial({ color: 0x2979ff });
+    const sirenRedMat = new THREE.MeshBasicMaterial({ color: 0xff1744 });
+    const lightBarL = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.12, 0.22), sirenBlueMat);
+    lightBarL.position.set(-0.3, 1.25, 0.1);
+    const lightBarR = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.12, 0.22), sirenRedMat);
+    lightBarR.position.set(0.3, 1.25, 0.1);
+
+    const bluePointLight = new THREE.PointLight(0x2979ff, 4, 14);
+    bluePointLight.position.set(-0.4, 1.6, 0.1);
+    const redPointLight = new THREE.PointLight(0xff1744, 4, 14);
+    redPointLight.position.set(0.4, 1.6, 0.1);
+
+    policeGroup.add(chassis, cabin, lightBarL, lightBarR, bluePointLight, redPointLight);
+
+    // --- 6. GEGENVERKEHR, UPGRADE-BOXEN, XP & TRÜMMER ---
+    const trafficCars = [];
+    const powerupBoxes = [];
+    const xpOrbs = [];
+    const debrisParticles = [];
+
+    const carColors = [0xd9383a, 0x2563eb, 0xeab308, 0x10b981, 0x8b5cf6, 0xe2e8f0];
+
+    function spawnTrafficCar(laneIdx, zPos) {
+      const car = new THREE.Group();
+      const color = carColors[Math.floor(Math.random() * carColors.length)];
+      const bodyMat = new THREE.MeshStandardMaterial({ color, metalness: 0.5, roughness: 0.35 });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.55, 3.3), bodyMat);
+      body.position.y = 0.48;
+      body.castShadow = true;
+      const top = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.45, 1.6), bodyMat);
+      top.position.set(0, 0.94, -0.1);
+      // Scheinwerfer (kommen auf uns zu -> bei +Z)
+      const hlMat = new THREE.MeshBasicMaterial({ color: 0xffffcc });
+      const hl1 = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.14, 0.08), hlMat);
+      hl1.position.set(-0.55, 0.5, 1.66);
+      const hl2 = hl1.clone();
+      hl2.position.x = 0.55;
+
+      car.add(body, top, hl1, hl2);
+      car.position.set(LANES[laneIdx], 0, zPos);
+      scene.add(car);
+      trafficCars.push({ mesh: car, lane: laneIdx });
+    }
+
+    function spawnUpgradeBox(laneIdx, zPos, type) {
+      // type: 'CHEAT' (1000 km/h) oder 'JETPACK'
+      const isCheat = type === 'CHEAT';
+      const boxGroup = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({
+        color: isCheat ? 0xff0055 : 0x00e5ff,
+        emissive: isCheat ? 0x660022 : 0x005577,
+        metalness: 0.6,
+        roughness: 0.2
+      });
+      const cube = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.95), mat);
+      cube.castShadow = true;
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.75, 0.05, 10, 24),
+        new THREE.MeshBasicMaterial({ color: 0xffffff })
+      );
+      boxGroup.add(cube, ring);
+      boxGroup.position.set(LANES[laneIdx], 0.85, zPos);
+      scene.add(boxGroup);
+      powerupBoxes.push({ mesh: boxGroup, lane: laneIdx, type });
+    }
+
+    function spawnXpLine(laneIdx, startZ, yHeight) {
+      const orbMat = new THREE.MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x0088aa, metalness: 0.8 });
+      for (let i = 0; i < 6; i++) {
+        const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), orbMat);
+        orb.position.set(LANES[laneIdx], yHeight, startZ - i * 2.5);
+        scene.add(orb);
+        xpOrbs.push({ mesh: orb, lane: laneIdx });
+      }
+    }
+
+    // Zerstörungs-Effekt wenn man mit 1000 km/h ein Auto rammt
+    function smashCar(carMesh) {
+      for (let i = 0; i < 16; i++) {
+        const part = new THREE.Mesh(
+          new THREE.BoxGeometry(0.35, 0.35, 0.35),
+          new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? 0xff6a00 : 0x222222 })
+        );
+        part.position.copy(carMesh.position);
+        part.position.y += 0.5;
+        scene.add(part);
+        debrisParticles.push({
+          mesh: part,
+          vx: (Math.random() - 0.5) * 18,
+          vy: 6 + Math.random() * 12,
+          vz: -10 - Math.random() * 15,
+          life: 1.0
+        });
+      }
+    }
+
+    // --- 7. SPIELZUSTAND & STEUERUNG ---
+    const BASE_SPEED = 70;
+    let gameStarted = false;
+    let crashed = false;
+    let currentLane = 1; // 0 = Links, 1 = Mitte, 2 = Rechts
+    let speed = BASE_SPEED;
+    let angle = 0, angVel = 0;
+    let score = 0, xp = 0;
+    let gas = false, brake = false;
+    let cheatTimer = 0;   // Max 10 Sekunden
+    let jetpackTimer = 0; // Max 8 Sekunden
+    let spawnCooldown = 0;
+    let timer = 0;
+
+    // UI Referenzen
+    const startOverlay = document.getElementById('startOverlay');
+    const gameOverOverlay = document.getElementById('gameOverOverlay');
+    const speedVal = document.getElementById('speedVal');
+    const scoreVal = document.getElementById('scoreVal');
+    const xpVal = document.getElementById('xpVal');
+    const starsVal = document.getElementById('starsVal');
+    const cheatBarWrap = document.getElementById('cheatBarWrap');
+    const cheatFill = document.getElementById('cheatFill');
+    const jetpackBarWrap = document.getElementById('jetpackBarWrap');
+    const jetpackFill = document.getElementById('jetpackFill');
+
+    function startGame() {
+      if (gameStarted) return;
+      gameStarted = true;
+      startOverlay.style.display = 'none';
+    }
+    startOverlay.addEventListener('pointerdown', startGame);
+
+    function changeLane(dir) {
+      if (!gameStarted || crashed) return;
+      currentLane = Math.max(0, Math.min(2, currentLane + dir));
+    }
+
+    function bindHoldBtn(el, onDown, onUp) {
+      el.addEventListener('touchstart', e => { e.preventDefault(); startGame(); el.classList.add('active'); onDown(); });
+      el.addEventListener('touchend', e => { e.preventDefault(); el.classList.remove('active'); onUp(); });
+      el.addEventListener('mousedown', () => { startGame(); el.classList.add('active'); onDown(); });
+      window.addEventListener('mouseup', () => { el.classList.remove('active'); onUp(); });
+    }
+
+    function bindTapBtn(el, action) {
+      el.addEventListener('touchstart', e => { e.preventDefault(); startGame(); el.classList.add('active'); action(); });
+      el.addEventListener('touchend', e => { e.preventDefault(); el.classList.remove('active'); });
+      el.addEventListener('mousedown', () => { startGame(); el.classList.add('active'); action(); });
+      window.addEventListener('mouseup', () => { el.classList.remove('active'); });
+    }
+
+    bindTapBtn(document.getElementById('leftBtn'), () => changeLane(-1));
+    bindTapBtn(document.getElementById('rightBtn'), () => changeLane(1));
+    bindHoldBtn(document.getElementById('gasBtn'), () => gas = true, () => gas = false);
+    bindHoldBtn(document.getElementById('brakeBtn'), () => brake = true, () => brake = false);
+
+    window.addEventListener('keydown', e => {
+      if (!gameStarted) startGame();
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') changeLane(-1);
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') changeLane(1);
+      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ') gas = true;
+      if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') brake = true;
+    });
+    window.addEventListener('keyup', e => {
+      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ') gas = false;
+      if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') brake = false;
+    });
+
+    function triggerCrash(reason) {
+      if (crashed) return;
+      crashed = true;
+      speed = 0;
+      // Polizei fährt sofort dicht hinter dich und verhaftet dich
+      policeGroup.position.set(scooterPivot.position.x, 0, 2.35);
+      document.getElementById('crashReason').textContent = reason;
+      document.getElementById('finalScore').textContent = Math.floor(score);
+      document.getElementById('finalXp').textContent = xp;
+      gameOverOverlay.style.display = 'flex';
+    }
+
+    document.getElementById('restartBtn').addEventListener('click', () => {
+      trafficCars.forEach(c => scene.remove(c.mesh));
+      powerupBoxes.forEach(p => scene.remove(p.mesh));
+      xpOrbs.forEach(o => scene.remove(o.mesh));
+      debrisParticles.forEach(d => scene.remove(d.mesh));
+      trafficCars.length = 0;
+      powerupBoxes.length = 0;
+      xpOrbs.length = 0;
+      debrisParticles.length = 0;
+
+      currentLane = 1;
+      speed = BASE_SPEED;
+      angle = 0; angVel = 0;
+      score = 0; xp = 0;
+      cheatTimer = 0; jetpackTimer = 0;
+      crashed = false;
+      scooterPivot.position.set(0, 0.32, 0);
+      policeGroup.position.set(0, 0, 3.8);
+      gameOverOverlay.style.display = 'none';
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // --- 8. HAUPTSCHLEIFE ---
+    let lastTime = performance.now();
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      timer++;
+
+      if (gameStarted && !crashed) {
+        // Timer für Power-Ups herunterzählen
+        if (cheatTimer > 0) cheatTimer = Math.max(0, cheatTimer - dt);
+        if (jetpackTimer > 0) jetpackTimer = Math.max(0, jetpackTimer - dt);
+
+        // Geschwindigkeit & Wheelie/Stoppie-Physik
+        if (cheatTimer > 0) {
+          // 1000 km/h Speed Multiplier Cheat aktiv!
+          speed = 1000;
+          angVel += (0.28 - angle) * 0.08; // Cooler leichter Power-Wheelie
+        } else if (gas) {
+          speed = Math.min(260, speed + 110 * dt);
+          // Je schneller man fährt, desto stärker zieht der Wheelie nach hinten!
+          const speedFactor = 0.0042 + (speed / 260) * 0.0038;
+          angVel += speedFactor;
+        } else if (brake) {
+          speed = Math.max(15, speed - 140 * dt);
+          angVel -= 0.0052;
+        } else {
+          // Kehrt sanft auf 70 km/h Standard-Tempo zurück
+          speed += (BASE_SPEED - speed) * 2.5 * dt;
+        }
+
+        // Rückstellkraft & Dämpfung
+        angVel += -angle * 0.036;
+        angVel *= 0.90;
+        angle += angVel;
+
+        // Sturz nach hinten durch zu viel Wheelie bei hohem Tempo (außer im 1000 km/h Cheat)
+        if (cheatTimer <= 0 && angle > 1.15) {
+          triggerCrash('Zu schnell & zu langer Wheelie! Du bist nach hinten übergekippt und die Polizei hat dich geschnappt.');
+        }
+        if (angle < -1.12) {
+          triggerCrash('Zu stark gebremst! Du bist über den Lenker geflogen.');
+        }
+
+        // Zu langsam gefahren -> Polizei holt dich ein!
+        if (speed < 32 && jetpackTimer <= 0) {
+          triggerCrash('Du bist zu langsam geworden – die Polizei hat dich eingeholt!');
+        }
+
+        // Score steigt kontinuierlich (Subway Surfers Style + Stunt-Bonus)
+        const stuntBonus = (Math.abs(angle) > 0.25) ? 2.5 : 1.0;
+        score += (speed * 0.22 * stuntBonus) * dt * 10;
+
+        // Spurwechsel flüssig interpolieren
+        const targetX = LANES[currentLane];
+        scooterPivot.position.x += (targetX - scooterPivot.position.x) * 12 * dt;
+
+        // Flughöhe (Jetpack hebt dich über den Verkehr!)
+        const targetY = (jetpackTimer > 0) ? 3.2 : 0.32;
+        scooterPivot.position.y += (targetY - scooterPivot.position.y) * 6 * dt;
+        jetpackMesh.visible = (jetpackTimer > 0);
+
+        // Straße & Stadt bewegen
+        const moveStep = (speed / 70) * 28 * dt;
+        roadTex.offset.y -= moveStep * 0.085;
+        sceneryItems.forEach(item => {
+          Object.values(item).forEach(mesh => {
+            mesh.position.z += moveStep;
+            if (mesh.position.z > 25) mesh.position.z -= 260;
+          });
+        });
+
+        // Räder drehen
+        const wheelSpin = (speed / 70) * 14 * dt;
+        rearWheel.rotation.x -= wheelSpin;
+        frontWheel.rotation.x -= wheelSpin;
+
+        // Spawning von Gegenverkehr, Upgrade-Boxen & XP
+        spawnCooldown -= moveStep;
+        if (spawnCooldown <= 0) {
+          spawnCooldown = 22 + Math.random() * 10;
+          const spawnZ = -135;
+          const freeLane = Math.floor(Math.random() * 3);
+
+          // Auf 1 oder 2 Spuren Gegenverkehr spawnen (eine Spur bleibt immer frei!)
+          for (let l = 0; l < 3; l++) {
+            if (l !== freeLane && Math.random() < 0.78) {
+              spawnTrafficCar(l, spawnZ);
+            }
+          }
+
+          // Upgrade-Box oder XP-Reihe auf der freien Spur spawnen
+          const roll = Math.random();
+          if (roll < 0.18) {
+            spawnUpgradeBox(freeLane, spawnZ, 'CHEAT');
+          } else if (roll < 0.34) {
+            spawnUpgradeBox(freeLane, spawnZ, 'JETPACK');
+            // XP-Münzen in der Luft für den Jetpack-Flug spawnen
+            spawnXpLine(freeLane, spawnZ - 12, 3.2);
+          } else if (roll < 0.65) {
+            spawnXpLine(freeLane, spawnZ, 0.75);
+          }
+        }
+
+        // Gegenverkehr bewegen & Kollision prüfen
+        const oncomingSpeed = moveStep + (24 * dt);
+        for (let i = trafficCars.length - 1; i >= 0; i--) {
+          const c = trafficCars[i];
+          c.mesh.position.z += oncomingSpeed;
+
+          // Kollisionsprüfung (nur wenn wir nicht hoch mit dem Jetpack fliegen)
+          const sameLane = Math.abs(c.mesh.position.x - scooterPivot.position.x) < 1.1;
+          const zHit = Math.abs(c.mesh.position.z - scooterPivot.position.z) < 2.1;
+          const lowEnough = scooterPivot.position.y < 1.6;
+
+          if (sameLane && zHit && lowEnough) {
+            if (cheatTimer > 0) {
+              // 1000 km/h Cheat aktiv: Alles was man berührt geht direkt kaputt!
+              smashCar(c.mesh);
+              scene.remove(c.mesh);
+              trafficCars.splice(i, 1);
+              score += 500;
+              continue;
+            } else {
+              triggerCrash('Frontal in den Gegenverkehr gekracht! Die Polizei hat dich sofort geschnappt.');
+            }
+          }
+
+          if (c.mesh.position.z > 20) {
+            scene.remove(c.mesh);
+            trafficCars.splice(i, 1);
+          }
+        }
+
+        // Upgrade-Boxen bewegen & einsammeln
+        for (let i = powerupBoxes.length - 1; i >= 0; i--) {
+          const p = powerupBoxes[i];
+          p.mesh.position.z += moveStep;
+          p.mesh.rotation.y += 3 * dt;
+
+          const sameLane = Math.abs(p.mesh.position.x - scooterPivot.position.x) < 1.1;
+          const zHit = Math.abs(p.mesh.position.z - scooterPivot.position.z) < 1.5;
+
+          if (sameLane && zHit) {
+            if (p.type === 'CHEAT') {
+              cheatTimer = 10.0; // 10 Sekunden 1000 km/h!
+            } else if (p.type === 'JETPACK') {
+              jetpackTimer = 8.0; // 8 Sekunden Jetpack!
+            }
+            scene.remove(p.mesh);
+            powerupBoxes.splice(i, 1);
+            continue;
+          }
+
+          if (p.mesh.position.z > 20) {
+            scene.remove(p.mesh);
+            powerupBoxes.splice(i, 1);
+          }
+        }
+
+        // XP-Punkte bewegen & einsammeln (mit Magnet-Effekt beim Jetpack!)
+        for (let i = xpOrbs.length - 1; i >= 0; i--) {
+          const o = xpOrbs[i];
+          o.mesh.position.z += moveStep;
+          o.mesh.rotation.y += 4 * dt;
+
+          // Jetpack-Magnet zieht nahe XP-Punkte automatisch an
+          if (jetpackTimer > 0 && Math.abs(o.mesh.position.z - scooterPivot.position.z) < 12) {
+            o.mesh.position.x += (scooterPivot.position.x - o.mesh.position.x) * 8 * dt;
+            o.mesh.position.y += (scooterPivot.position.y + 0.5 - o.mesh.position.y) * 8 * dt;
+          }
+
+          const dist = o.mesh.position.distanceTo(scooterPivot.position);
+          if (dist < 1.45) {
+            xp += 25;
+            score += 100;
+            scene.remove(o.mesh);
+            xpOrbs.splice(i, 1);
+            continue;
+          }
+
+          if (o.mesh.position.z > 20) {
+            scene.remove(o.mesh);
+            xpOrbs.splice(i, 1);
+          }
+        }
+
+        // Trümmer-Animation
+        for (let i = debrisParticles.length - 1; i >= 0; i--) {
+          const d = debrisParticles[i];
+          d.mesh.position.x += d.vx * dt;
+          d.mesh.position.y += d.vy * dt;
+          d.mesh.position.z += d.vz * dt;
+          d.vy -= 25 * dt;
+          d.mesh.rotation.x += 8 * dt;
+          d.mesh.rotation.y += 8 * dt;
+          d.life -= dt;
+          if (d.life <= 0) {
+            scene.remove(d.mesh);
+            debrisParticles.splice(i, 1);
+          }
+        }
+
+        // Polizei-Position (fährt hinter dir; bei Jetpack/Cheat fällt sie zurück, bei Bremse kommt sie bedrohlich nah)
+        let targetCopZ = 3.8 + ((speed - BASE_SPEED) * 0.015);
+        if (jetpackTimer > 0 || cheatTimer > 0) targetCopZ = 9.5;
+        policeGroup.position.z += (targetCopZ - policeGroup.position.z) * 3 * dt;
+        policeGroup.position.x += (scooterPivot.position.x - policeGroup.position.x) * 4 * dt;
+      }
+
+      // Scooter-Rotation (Wheelie / Stoppie)
+      scooterPivot.rotation.x = angle;
+      riderGroup.rotation.x = -angle * 0.35;
+
+      // Blaulicht-Wechsel
+      const flash = Math.floor(timer / 7) % 2 === 0;
+      sirenBlueMat.color.setHex(flash ? 0x2979ff : 0x0a1535);
+      sirenRedMat.color.setHex(!flash ? 0xff1744 : 0x350810);
+      bluePointLight.intensity = flash ? 5 : 0;
+      redPointLight.intensity = !flash ? 5 : 0;
+
+      // Kamera folgt hinter dem Scooter (Subway-Surfers-Perspektive)
+      const camShake = (cheatTimer > 0) ? (Math.random() - 0.5) * 0.09 : 0;
+      const targetCamX = scooterPivot.position.x * 0.55 + camShake;
+      const targetCamY = (jetpackTimer > 0 ? 5.6 : 3.4) + camShake;
+      const targetCamZ = (cheatTimer > 0 ? 6.4 : 5.2);
+
+      camera.position.x += (targetCamX - camera.position.x) * 8 * dt;
+      camera.position.y += (targetCamY - camera.position.y) * 6 * dt;
+      camera.position.z += (targetCamZ - camera.position.z) * 5 * dt;
+      camera.lookAt(scooterPivot.position.x * 0.35, scooterPivot.position.y + 0.9, -6);
+
+      // HUD aktualisieren
+      speedVal.textContent = Math.floor(speed);
+      scoreVal.textContent = Math.floor(score);
+      xpVal.textContent = xp;
+
+      const wantedLevel = Math.min(5, 1 + Math.floor(score / 3000));
+      starsVal.textContent = '★'.repeat(wantedLevel) + '☆'.repeat(5 - wantedLevel);
+
+      // Power-Up Balken aktualisieren
+      if (cheatTimer > 0) {
+        cheatBarWrap.style.display = 'block';
+        cheatFill.style.width = `${(cheatTimer / 10) * 100}%`;
+      } else {
+        cheatBarWrap.style.display = 'none';
+      }
+
+      if (jetpackTimer > 0) {
+        jetpackBarWrap.style.display = 'block';
+        jetpackFill.style.width = `${(jetpackTimer / 8) * 100}%`;
+      } else {
+        jetpackBarWrap.style.display = 'none';
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
